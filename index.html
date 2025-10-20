@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Markov Cohort Simulation</title>
+    <script defer src="https://pyscript.net/latest/pyscript.js"></script>
+  </head>
+  <body>
+    <p>
+      <py-script>
+        from math import exp import numpy as np import pandas as pd import
+        matplotlib.pyplot as plt # ----------------------------- # 1. Model
+        setup # ----------------------------- states = ["Well", "Disease",
+        "Dead"] n_cycles = 10 discount_rate = 0.03 discount_factors =
+        np.array([1 / ((1 + discount_rate) ** t) for t in range(n_cycles+1)])
+        cohort0 = np.array([1000, 0, 0]) # Base (mean) parameters P_A_mean =
+        np.array([[0.85, 0.10, 0.05], [0.00, 0.70, 0.30], [0.00, 0.00, 1.00]])
+        P_B_mean = np.array([[0.88, 0.09, 0.03], [0.00, 0.75, 0.25], [0.00,
+        0.00, 1.00]]) costs_A_mean = np.array([100, 500, 0]) costs_B_mean =
+        np.array([300, 700, 0]) qalys_A_mean = np.array([1.0, 0.6, 0.0])
+        qalys_B_mean = np.array([1.0, 0.7, 0.0]) #-----------------------------
+        # 2. Simulation function #----------------------------- def
+        run_markov(P, costs, qalys, cohort0, n_cycles, discount_factors): trace
+        = np.zeros((n_cycles+1, len(states))) trace[0, :] = cohort0 costs_trace
+        = np.zeros(n_cycles+1) qalys_trace = np.zeros(n_cycles+1) for t in
+        range(1, n_cycles+1): trace[t, :] = trace[t-1, :].dot(P) costs_trace[t]
+        = trace[t, :].dot(costs) * discount_factors[t] qalys_trace[t] = trace[t,
+        :].dot(qalys) * discount_factors[t] return costs_trace.sum(),
+        qalys_trace.sum() # ----------------------------- # 3. Probabilistic
+        Sensitivity Analysis # ----------------------------- n_sim = 1000
+        results_psa = [] concentration = 100 eps = 1e-6 # tiny adjustment for
+        zeros def sample_transition_matrix(P_mean): P = [] for row in P_mean: if
+        np.isclose(row.max(), 1.0): # absorbing state (e.g., Dead) P.append(row)
+        else: alpha = np.where(row == 0, eps, row) * concentration
+        P.append(np.random.dirichlet(alpha)) return np.vstack(P) #The function
+        has ended here for i in range(n_sim): # Sample transition probabilities
+        P_A = sample_transition_matrix(P_A_mean) P_B =
+        sample_transition_matrix(P_B_mean) # Sample costs (Gamma: mean^2/var,
+        mean/var). Assume var = mean*50 costs_A =
+        np.random.gamma(shape=costs_A_mean/50 + 1e-6, scale=50) costs_B =
+        np.random.gamma(shape=costs_B_mean/50 + 1e-6, scale=50) # Sample
+        utilities (Beta distributions) qalys_A = np.array([1.0,
+        np.random.beta(30, 20), 0]) # Well=1, Disease ~Beta, Dead=0 qalys_B =
+        np.array([1.0, np.random.beta(35, 15), 0]) # Run both strategies cost_A,
+        qaly_A = run_markov(P_A, costs_A, qalys_A, cohort0, n_cycles,
+        discount_factors) cost_B, qaly_B = run_markov(P_B, costs_B, qalys_B,
+        cohort0, n_cycles, discount_factors) # Store results
+        results_psa.append([cost_A, qaly_A, cost_B, qaly_B, cost_B-cost_A,
+        qaly_B-qaly_A]) results_psa = pd.DataFrame(results_psa,
+        columns=["Cost_A", "QALY_A", "Cost_B", "QALY_B", "Inc_Costs",
+        "Inc_QALYs"]) results_psa["ICER"] = results_psa["Inc_Costs"] /
+        results_psa["Inc_QALYs"] # ----------------------------- # 4. Results
+        summary # -----------------------------
+        print(results_psa.describe()[["Inc_Costs", "Inc_QALYs", "ICER"]]) #
+        Cost-effectiveness plane plt.figure(figsize=(7,6))
+        plt.scatter(results_psa["Inc_QALYs"], results_psa["Inc_Costs"],
+        alpha=0.4, s=20) plt.axhline(0, color="black") plt.axvline(0,
+        color="black") plt.xlabel("Incremental QALYs (Treatment - Control)")
+        plt.ylabel("Incremental Costs") plt.title("Cost-Effectiveness Plane")
+        plt.show() # CEAC (Cost-effectiveness acceptability curve) wtp_values =
+        np.linspace(0, 50000, 100) ceac = [] for wtp in wtp_values:
+        ceac.append((results_psa["Inc_Costs"] <= wtp *
+        results_psa["Inc_QALYs"]).mean()) plt.figure(figsize=(8,5))
+        plt.plot(wtp_values, ceac, label="Probability Treatment is
+        cost-effective") plt.xlabel("Willingness-to-pay threshold")
+        plt.ylabel("Probability cost-effective") plt.title("Cost-Effectiveness
+        Acceptability Curve (CEAC)") plt.legend() plt.show()
+      </py-script>
+    </p>
+  </body>
+</html>
